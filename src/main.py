@@ -145,8 +145,9 @@ def _embed_read_later(queued: list[dict], failures: list[str]) -> list[dict]:
                 failures.append(f"Read Later: video summary failed for '{title}' ({e})")
         elif entry["url"]:
             try:
-                result = fetch.fetch_article_text(entry["url"], entry["text"])
+                result = fetch.fetch_article_text(entry["url"], entry["text"], truncate=False)
                 text = result["text"]
+                title = result.get("title") or title
                 # Whole sentences off the top of the article, rather than a cut
                 # at character 200 that lands mid-word on the TL;DR page.
                 summary = text_utils.lead_sentences(text, READ_LATER_TLDR_CHARS) or summary

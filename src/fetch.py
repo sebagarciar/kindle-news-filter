@@ -41,12 +41,18 @@ def _mark_subheadings(text: str, downloaded: str) -> str:
     return "\n\n".join(blocks)
 
 
-def fetch_article_text(url: str, fallback_summary: str) -> dict:
-    """Return {"text": str, "truncated": bool, "full_text_available": bool}."""
+def fetch_article_text(url: str, fallback_summary: str, truncate: bool = True) -> dict:
+    """Return {"text": str, "truncated": bool, "full_text_available": bool}.
+
+    truncate=False keeps the whole article. Read Later uses it: he queued the
+    link to read it all, so the news-item cap does not apply."""
     text = None
+    title = ""
     if url:
         downloaded = trafilatura.fetch_url(url)
         if downloaded:
+            meta = trafilatura.extract_metadata(downloaded)
+            title = (meta.title or "").strip() if meta else ""
             text = trafilatura.extract(downloaded)
             if text:
                 # trafilatura strips most nav/ads but regularly leaves a
@@ -60,14 +66,14 @@ def fetch_article_text(url: str, fallback_summary: str) -> dict:
                 text = _mark_subheadings(text, downloaded)
 
     if text and text.strip():
-        truncated = len(text) > TRUNCATE_CHARS
+        truncated = truncate and len(text) > TRUNCATE_CHARS
         if truncated:
             text = text[:TRUNCATE_CHARS].rstrip() + "\n\n[Article cut here: too long for this edition.]"
-        return {"text": text, "truncated": truncated, "full_text_available": True}
+        return {"text": text, "truncated": truncated, "full_text_available": True, "title": title}
 
     clean_summary = fallback_summary.strip()
     if len(clean_summary) >= MIN_SUMMARY_CHARS:
-        return {"text": clean_summary, "truncated": False, "full_text_available": False}
+        return {"text": clean_summary, "truncated": False, "full_text_available": False, "title": title}
 
     note = f"{clean_summary}\n\n[Full text unavailable. Read the original at the link below.]" if url else clean_summary
-    return {"text": note, "truncated": False, "full_text_available": False}
+    return {"text": note, "truncated": False, "full_text_available": False, "title": title}
