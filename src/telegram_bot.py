@@ -164,6 +164,41 @@ Respond with ONLY a JSON object, no other text: \
 where "topics" is [] for anything that isn't an exclusion."""
 
 
+_MODE_PROMPT = """A reader sent this message to their Kindle reading bot, with a link. \
+Decide what they want delivered for the link.
+
+"full" — the whole article. This is the default: a bare link, or any wording \
+that does not ask for a short version.
+"summary" — only if they clearly ask for a shorter version: "summarize", \
+"summary", "tl;dr", "give me the gist", "short version", "key points".
+
+Message:
+{text}
+
+Respond with ONLY a JSON object: {{"mode": "full" | "summary"}}"""
+
+
+def link_mode(text: str) -> str:
+    """"full" or "summary" for a link message. A bare link is "full" without
+    asking the model. If the model can't be reached, "full": the reader loses
+    nothing by getting too much."""
+    words = _URL_RE.sub("", text).strip()
+    if not words:
+        return "full"
+    try:
+        raw = llm.generate(
+            _MODE_PROMPT.format(text=text),
+            json_mode=True,
+            options=_CLASSIFY_OPTIONS,
+            timeout=_CLASSIFY_TIMEOUT,
+        )
+        mode = json.loads(raw).get("mode")
+    except Exception as e:
+        logging.info(f"Telegram link mode unavailable, using full article: {e}")
+        return "full"
+    return mode if mode in {"full", "summary"} else "full"
+
+
 def classify(text: str) -> dict | None:
     """Ask the local model what the message is. None if it can't be reached
     or answers with something unusable — the caller falls back, it does not
@@ -231,7 +266,8 @@ def route_message(text: str) -> dict:
 
     url_match = _URL_RE.search(stripped)
     if url_match:
-        return {"kind": "link", "text": stripped, "topics": [], "decided_by": "url"}
+        return {"kind": "link", "text": stripped, "topics": [], "decided_by": "url",
+                "mode": link_mode(stripped)}
 
     result = classify(stripped)
     if result is None:
@@ -290,8 +326,10 @@ def apply_route(route: dict) -> str:
 
     if route["kind"] == "link":
         url = _URL_RE.search(route["text"]).group(0)
-        read_later.add({"url": url, "text": route["text"]})
-        return f"Queued for Read Later: {url}"
+        mode = route.get("mode", "full")
+        read_later.add({"url": url, "text": route["text"], "mode": mode})
+        label = "summary" if mode == "summary" else "full article"
+        return f"Queued for Read Later ({label}): {url}"
 
     read_later.add({"url": "", "text": route["text"]})
     preview = route["text"][:60] + ("..." if len(route["text"]) > 60 else "")

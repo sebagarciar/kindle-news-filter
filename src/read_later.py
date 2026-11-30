@@ -39,6 +39,8 @@ def _normalize(item: dict) -> dict:
         "text": item.get("text", ""),
         "added_at": item.get("added_at", ""),
         "delivered_on": item.get("delivered_on"),
+        # "full" (the whole article) or "summary"; set from the reader's wording.
+        "mode": item.get("mode") or "full",
     }
 
 
@@ -59,6 +61,7 @@ def add(item: dict) -> None:
     items.append(_normalize({
         "url": item.get("url", ""),
         "text": item.get("text", ""),
+        "mode": item.get("mode", "full"),
         "added_at": datetime.now(tz=timezone.utc).isoformat(),
     }))
     _save(items)

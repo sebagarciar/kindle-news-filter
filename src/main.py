@@ -40,6 +40,7 @@ import deliver
 import epub_builder
 import fetch
 import ingest
+import llm
 import preferences
 import read_later
 import rank
@@ -129,6 +130,32 @@ def _embed(selected: list[dict], failures: list[str], label: str) -> list[dict]:
     return items
 
 
+_SUMMARY_PROMPT = """Summarize this article for someone reading on a Kindle. \
+They asked for a summary, not the full text. Write plain paragraphs, about \
+300 to 500 words, in the article's own language. Keep the key facts, numbers \
+and the author's main argument. No preamble, no headings.
+
+Title: {title}
+
+{text}"""
+
+
+def _summarize_article(title: str, text: str) -> str | None:
+    """A reading summary of the whole article, or None if the model fails
+    (the caller then keeps the full text)."""
+    try:
+        out = llm.generate(
+            _SUMMARY_PROMPT.format(title=title, text=text),
+            options={"num_ctx": 32768},
+            timeout=300,
+            heavy=True,
+        ).strip()
+    except Exception as e:
+        _log(f"Read Later summary failed for '{title}': {e}")
+        return None
+    return out or None
+
+
 def _embed_read_later(queued: list[dict], failures: list[str]) -> list[dict]:
     items = []
     for entry in queued:
@@ -148,6 +175,8 @@ def _embed_read_later(queued: list[dict], failures: list[str]) -> list[dict]:
                 result = fetch.fetch_article_text(entry["url"], entry["text"], truncate=False)
                 text = result["text"]
                 title = result.get("title") or title
+                if entry.get("mode") == "summary" and result["full_text_available"]:
+                    text = _summarize_article(title, text) or text
                 # Whole sentences off the top of the article, rather than a cut
                 # at character 200 that lands mid-word on the TL;DR page.
                 summary = text_utils.lead_sentences(text, READ_LATER_TLDR_CHARS) or summary
